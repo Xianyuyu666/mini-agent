@@ -1,4 +1,5 @@
 import os
+import json
 
 import openai
 from dotenv import load_dotenv
@@ -10,6 +11,29 @@ client = OpenAI(
     api_key=os.getenv("DEEPSEEK_API_KEY"),
     base_url=os.getenv("DEEPSEEK_BASE_URL"),
 )
+
+tools = [
+    {
+        "type":"function",
+        "function":{
+            "name":"get_weather",
+            "description":"查询指定城市的天气",
+            "parameters":{
+                "type":"object",
+                "properties":{
+                    "city":{
+                        "type":"string",
+                        "description":"城市名，例如：厦门"
+                    }
+                },
+                "required":["city"]
+            },
+        },
+    }
+]
+
+def get_weather(city):
+    return f"{city}:暴雪，-47℃，大风"
 
 messages = [
     {"role": "system", "content": "你是一个简洁、友好的中文助手。"},
@@ -25,34 +49,46 @@ while True:
     if not user_input:
         continue
 
+    turn_start = len(messages)
     messages.append({"role": "user", "content": user_input})
 
     try:
-        stream = client.chat.completions.create(
-            model="deepseek-flash",
-            messages=messages,
-            stream=True,
-        )
+        while True:
+            response = client.chat.completions.create(
+                model="deepseek-flash",
+                messages=messages,
+                tools=tools,
+            )
 
-        reply = ""
-        print("\n助手：", end="")
-        for chunk in stream:
-            piece = chunk.choices[0].delta.content
-            if piece:
-                reply += piece
-                print(piece, end="", flush=True)
-        print()
+            msg = response.choices[0].message
+            messages.append(msg)
 
-        messages.append({"role": "assistant", "content": reply})
+            # 没有工具调用直接输出内容
+            if not msg.tool_calls:
+                print(f"\n助手：{msg.content}")
+                break
+
+            # 模型需要调用的工具函数
+            for tool_call in msg.tool_calls:
+                name = tool_call.function.name
+                args = json.loads(tool_call.function.arguments)
+                print(f"[调用工具] {name} {args}")
+
+                if name == "get_weather":
+                    result = get_weather(args["city"])
+                else:
+                    result = f"没有名为{name}的工具"
+
+                print(f"[工具结果] {result}")
+
+                messages.append({
+                    "role": "tool",
+                    "tool_call_id":tool_call.id,
+                    "content": result,
+                })
     except openai.AuthenticationError:
-        print("\nAPI key is invalid.Please check your DEEPSEEK_API_KEY environment variable.")
-        break
-    except openai.RateLimitError:
-        print("\n请求太频繁被限流了，请稍后重新输入")
-        messages.pop()
-    except openai.APIConnectionError:
-        print("\n网络连接失败，检查网络后重新输入")
-        messages.pop()
+        print("\nAPI key 无效，请检查 .env 里的 DEEPSEEK_API_KEY。")
+        raise SystemExit
     except openai.APIError as e:
-        print(f"\n请求出错: {e}")
-        messages.pop()
+        print(f"\n请求出错：{e}")
+        del messages[turn_start:]
