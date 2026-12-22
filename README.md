@@ -1,0 +1,139 @@
+# mini-agent
+
+从零手写、不依赖 LangChain 等框架的命令行 AI Agent：基于 DeepSeek API（OpenAI 兼容接口）实现多轮对话、工具调用（tool calling）与待办持久化。
+
+## 功能特性
+
+- **多轮对话**：本地维护 `messages` 历史，每次请求把完整历史发给模型（模型本身无状态，“记忆”全靠客户端维护）
+- **Agent 工具循环**：模型返回 `tool_calls` → 本地执行工具 → 以 `tool` 消息回填结果 → 再次请求，直到模型给出最终回答
+- **工具注册表**：`HANDLERS = {工具名: 函数}`，新增工具 = 写函数 + 在 `tools` 里登记说明书 + 在 `HANDLERS` 加一行
+- **内置工具**：
+
+  | 工具 | 作用 | 参数 |
+  |---|---|---|
+  | `get_weather` | 查询指定城市天气（演示用假数据） | `city` |
+  | `calculator` | 基于 `ast` 的安全数学表达式计算（+ - * / ** %、括号、负号） | `expression` |
+  | `todo` | 待办清单：add / list / done，数据持久化到 `todo.json` | `action`、`task`、`index` |
+
+- **健壮性**：
+  - 工具执行出错（如除以 0、不支持的表达式）→ `工具执行失败：…` 回填给模型，程序不崩溃
+  - API 异常（key 无效 / 网络 / 限流）→ 统一捕获并回滚本轮 `messages`
+  - `MAX_STEPS = 8` 最大步数保护，防止模型反复调工具停不下来
+- **评测**：15 条固定用例，首次评测 **15 / 15 = 100%**（见 [eval_cases.md](eval_cases.md)）
+
+## 工作流程
+
+```mermaid
+sequenceDiagram
+    participant U as 用户
+    participant A as main.py（Agent 循环）
+    participant L as DeepSeek API
+    participant T as 本地工具
+
+    U->>A: 输入问题
+    loop 最多 MAX_STEPS = 8 次
+        A->>L: chat.completions.create(messages, tools)
+        alt 返回 tool_calls
+            L-->>A: tool_calls(name, arguments, id)
+            A->>T: HANDLERS[name](**args)
+            T-->>A: 结果字符串
+            A->>A: 追加 assistant(tool_calls) + tool(结果)
+        else 返回最终回答
+            L-->>A: message.content
+            A-->>U: 打印回答，本轮结束
+        end
+    end
+```
+
+几个关键点：
+
+- **为什么每轮都带完整 `messages`**：模型 API 无状态，历史得客户端自己带上
+- **`tool` 消息必须带 `tool_call_id`**，和上一条 `assistant.tool_calls` 里的 `id` 一一配对，否则接口直接报错
+- **`tool_calls` 的参数是 JSON 字符串**（`arguments`），本地要先 `json.loads` 成字典再传进函数
+
+## 快速开始
+
+环境：Python 3.10+（开发使用 3.13）；需要一个 DeepSeek API key（[platform.deepseek.com](https://platform.deepseek.com)）
+
+```bash
+git clone https://github.com/Xianyuyu666/mini-agent.git
+cd mini-agent
+
+python -m venv .venv
+# Windows
+.venv\Scripts\activate
+# macOS / Linux
+# source .venv/bin/activate
+
+pip install -r requirements.txt
+```
+
+在项目根目录新建 `.env`：
+
+```ini
+DEEPSEEK_API_KEY=你的key
+DEEPSEEK_BASE_URL=https://api.deepseek.com
+```
+
+运行：
+
+```bash
+python main.py
+```
+
+输入问题回车即可对话，输入 `exit` 或 `quit` 退出。
+
+## 示例对话
+
+```
+你：厦门今天天气怎么样？顺便帮我算下 6*7
+[调用工具] get_weather {'city': '厦门'}
+[工具结果] 厦门:晴，15℃，微风
+[调用工具] calculator {'expression': '6*7'}
+[工具结果] 42
+
+助手：厦门今天是晴天，气温约 15℃，有微风；6 × 7 = 42。
+
+你：帮我记一条待办：周五交实验报告
+[调用工具] todo {'action': 'add', 'task': '周五交实验报告'}
+[工具结果] 已添加待办：周五交实验报告
+
+助手：好的，已经帮你记下「周五交实验报告」这条待办。
+
+你：exit
+再见！
+```
+
+## 项目结构
+
+```
+mini-agent/
+├── main.py          # 全部源码：3 个工具、注册表、Agent 循环
+├── eval_cases.md    # 15 条评测用例与评测记录
+├── requirements.txt # 依赖：openai、python-dotenv
+├── .gitignore       # 忽略 .env / .venv / .idea / todo.json
+├── .env             # 本地密钥（不入库，需自己创建）
+└── todo.json        # 运行后生成的待办数据（不入库）
+```
+
+## 评测
+
+`eval_cases.md` 里有 15 条固定用例，覆盖天气、计算、计算异常、待办、多工具、闲聊六类；每条写明输入和可判定的通过标准。首次评测结果 15 / 15 = 100%。
+
+## 已知限制
+
+- `get_weather` 返回固定假数据，未接入真实天气 API
+- 暂无流式输出
+- 单文件 `main.py`，尚未拆分模块
+- 对话历史只保存在内存中，重启后不保留（`todo.json` 中的待办除外）
+
+## 开发记录
+
+| 版本 | 内容 |
+|---|---|
+| v0.1 | 多轮对话 CLI（流式输出 + 异常处理） |
+| v0.2 | 工具调用循环（get_weather） |
+| v0.3 | 工具注册表 + calculator |
+| v0.4 | todo 工具（JSON 文件持久化） |
+| v0.4.1 | 最大步数保护 |
+| v1.0 | 评测用例（15/15）+ README |
