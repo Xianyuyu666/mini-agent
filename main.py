@@ -156,6 +156,9 @@ HANDLERS = {
     "todo": todo,
 }
 
+# 最大轮次
+MAX_STEPS = 8
+
 messages = [
     {"role": "system", "content": "你是一个简洁、友好的中文助手。"},
 ]
@@ -174,7 +177,14 @@ while True:
     messages.append({"role": "user", "content": user_input})
 
     try:
+        steps = 0
         while True:
+            if steps >= MAX_STEPS:
+                print(f"\n[已达到最大步数 {MAX_STEPS}，强制结束本轮]")
+                del messages[turn_start:]
+                break
+
+            steps += 1
             response = client.chat.completions.create(
                 model="deepseek-flash",
                 messages=messages,

@@ -2,6 +2,4 @@
 .venv/
 __pycache__/
 .idea/
-learn.py
-test.py
 todo.json
