@@ -45,13 +45,42 @@ tools = [
                     }
                 },
             },
+            "required":["expression"]
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name":"todo",
+            "description":"管理待办清单：添加待办、查看待办列表、把某条待办标记为已完成",
+            "parameters":{
+                "type":"object",
+                "properties":{
+                    "action":{
+                        "type":"string",
+                        "enum":["add","list","done"],
+                        "description":"操作类型：add 添加 / list 列出全部 / done 标记完成",
+                    },
+                    "task":{
+                        "type":"string",
+                        "description":"待办内容,仅action=add的时候填写",
+                    },
+                    "index":{
+                        "type":"integer",
+                        "description": "待办序号，从 1 开始，仅 action=done 时填写，先 list 看序号",
+                    }
+                },
+                "required":["action"],
+            },
         },
     },
 ]
 
+# 查询天气工具函数
 def get_weather(city):
     return f"{city}:晴，15℃，微风"
 
+# 计算器工具函数
 def calculator(expression):
     tree = ast.parse(expression, mode="eval")
     return str(_calc(tree.body))
@@ -78,9 +107,53 @@ def _calc(node):
         return -_calc(node.operand)
     raise ValueError("不支持的表达式")
 
+# 待办工具函数
+TODO_FILE = "todo.json"
+
+# 读取待办文件
+def _load_todos():
+    if not os.path.exists(TODO_FILE):
+        return []
+    with open(TODO_FILE,"r",encoding="utf-8") as f:
+        return json.load(f)
+
+# 保存待办文件
+def _save_todos(todos):
+    with open(TODO_FILE,"w",encoding="utf-8") as f:
+        json.dump(todos,f,ensure_ascii=False,indent=2)
+
+def todo(action,task = "",index = 0):
+    todos =_load_todos()
+
+    if action == "add":
+        if not task:
+            return "失败: task 不能为空"
+        todos.append({"task":task,"done":False})
+        _save_todos(todos)
+        return f"已添加待办：{task}"
+
+    if action == "list":
+        if not todos:
+            return "当前没有待办事项"
+        lines = []
+        for i,item in enumerate(todos,start = 1):
+            mark = "✓" if item["done"] else " "
+            lines.append(f"{i}. [{mark}] {item['task']}")
+        return "\n".join(lines) # 列表内容用"\n"连起来
+
+    if action == "done":
+        if index < 1 or index > len(todos):
+            return f"失败，没有第{index}条待办"
+        todos[index - 1]["done"] = True
+        _save_todos(todos)
+        return f"已完成: {todos[index - 1]['task']}"
+
+    return f"失败：未知的 action:{action}"
+
 HANDLERS = {
     "get_weather": get_weather,
     "calculator": calculator,
+    "todo": todo,
 }
 
 messages = [
