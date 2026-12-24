@@ -5,6 +5,8 @@ import json
 import openai
 from dotenv import load_dotenv
 from openai import OpenAI
+from pathlib import Path
+
 
 load_dotenv()
 
@@ -44,8 +46,8 @@ tools = [
                         "description":"数学表达式，例如:(12+8)*3、2**10、100%7",
                     }
                 },
+                "required": ["expression"],
             },
-            "required":["expression"]
         },
     },
     {
@@ -107,8 +109,8 @@ def _calc(node):
         return -_calc(node.operand)
     raise ValueError("不支持的表达式")
 
-# 待办工具函数
-TODO_FILE = "todo.json"
+BASE_DIR = Path(__file__).resolve().parent
+TODO_FILE = BASE_DIR / "todo.json"
 
 # 读取待办文件
 def _load_todos():
@@ -156,7 +158,7 @@ HANDLERS = {
     "todo": todo,
 }
 
-# 最大轮次
+# 最大内循环轮次
 MAX_STEPS = 8
 
 messages = [
@@ -181,7 +183,10 @@ while True:
         while True:
             if steps >= MAX_STEPS:
                 print(f"\n[已达到最大步数 {MAX_STEPS}，强制结束本轮]")
-                del messages[turn_start:]
+                messages.append({
+                    "role": "assistant",
+                    "content": f"（本轮工具调用超过 {MAX_STEPS} 步，已终止）",
+                })
                 break
 
             steps += 1
@@ -202,18 +207,23 @@ while True:
             # 模型需要调用的工具函数
             for tool_call in msg.tool_calls:
                 name = tool_call.function.name
-                args = json.loads(tool_call.function.arguments)
-                print(f"[调用工具] {name} {args}")
 
-                func = HANDLERS.get(name)
-
-                if func is None:
-                    result = f"没有名为{name}的工具"
+                try:
+                    args = json.loads(tool_call.function.arguments or "{}")
+                except json.JSONDecodeError as e:
+                    result = f"工具参数不是合法JSON:{e}"
+                    print(f"[调用工具] {name} 参数解析失败: {e}")
                 else:
-                    try:
-                        result = func(**args)
-                    except Exception as e:
-                        result = f"工具执行失败: {e}"
+                    print(f"[调用工具] {name} {args}")
+                    func = HANDLERS.get(name)
+
+                    if func is None:
+                        result = f"没有名为{name}的工具"
+                    else:
+                        try:
+                            result = func(**args)
+                        except Exception as e:
+                            result = f"工具执行失败: {e}"
 
                 print(f"[工具结果] {result}")
 
