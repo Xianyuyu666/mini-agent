@@ -33,7 +33,7 @@
 ```mermaid
 sequenceDiagram
     participant U as 用户
-    participant A as main.py（Agent 循环）
+    participant A as agent.py（run_turn 循环）
     participant L as DeepSeek API
     participant T as 本地工具
 
@@ -115,7 +115,11 @@ python main.py
 
 ```
 mini-agent/
-├── main.py          # 全部源码：4 个工具、Skill 加载器、注册表、Agent 循环
+├── main.py          # 入口：CLI 循环（读输入、exit、调用 run_turn）
+├── agent.py         # 核心循环：run_turn（请求模型、执行工具、回填结果、异常回滚）
+├── tools.py         # 4 个工具的 schema（TOOLS）、实现与注册表（HANDLERS）
+├── skills.py        # Skill 解析、加载、目录拼接与 load_skill
+├── config.py        # 路径与常量：BASE_DIR / TODO_FILE / SKILL_DIR / MODEL / MAX_STEPS
 ├── skills/
 │   └── weekly-report/
 │       └── SKILL.md # 示例技能：把待办完成情况整理成周报
@@ -134,7 +138,6 @@ mini-agent/
 
 - `get_weather` 返回固定假数据，未接入真实天气 API
 - 暂无流式输出
-- 单文件 `main.py`，尚未拆分模块
 - 对话历史只保存在内存中，重启后不保留（`todo.json` 中的待办除外）
 
 ## 开发记录
@@ -148,3 +151,4 @@ mini-agent/
 | v0.4.1 | 最大步数保护 |
 | v1.0 | 评测用例（15/15）+ README |
 | v1.1 | Skill 机制：SKILL.md 目录注入 + `load_skill` 工具（渐进式披露），新增 2 条评测用例（17/17） |
+| v1.1.1 | 工程化拆分：`main.py` 拆为 `config` / `skills` / `tools` / `agent` 模块（行为不变，冒烟测试通过） |
