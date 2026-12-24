@@ -1,6 +1,6 @@
 # mini-agent
 
-从零手写、不依赖 LangChain 等框架的命令行 AI Agent：基于 DeepSeek API（OpenAI 兼容接口）实现多轮对话、工具调用（tool calling）与待办持久化。
+从零手写、不依赖 LangChain 等框架的命令行 AI Agent：基于 DeepSeek API（OpenAI 兼容接口）实现多轮对话、工具调用（tool calling）、Skill 按需加载与待办持久化。
 
 ## 功能特性
 
@@ -14,12 +14,19 @@
   | `get_weather` | 查询指定城市天气（演示用假数据） | `city` |
   | `calculator` | 基于 `ast` 的安全数学表达式计算（+ - * / ** %、括号、负号） | `expression` |
   | `todo` | 待办清单：add / list / done，数据持久化到 `todo.json` | `action`、`task`、`index` |
+  | `load_skill` | 按需加载 `skills/<name>/SKILL.md` 的完整操作说明 | `name` |
+
+- **Skill 机制（渐进式披露）**：
+  - 技能放在 `skills/<技能名>/SKILL.md`，开头 frontmatter 写 `name` 和 `description`，下面是给模型看的操作手册正文
+  - 启动时只扫描 frontmatter，把技能目录（名字 + 描述）拼进 system prompt，平时不占正文的 token
+  - 模型判断任务匹配时调用 `load_skill(name)` 读取正文，再按正文步骤调用其他工具（如 `weekly-report`：`load_skill` → `todo(list)` → `calculator` → 按模板输出周报）
 
 - **健壮性**：
   - 工具执行出错（如除以 0、不支持的表达式）→ `工具执行失败：…` 回填给模型，程序不崩溃
+  - 模型返回的 `arguments` 不是合法 JSON → `工具参数不是合法 JSON：…` 回填，程序不崩溃
   - API 异常（key 无效 / 网络 / 限流）→ 统一捕获并回滚本轮 `messages`
-  - `MAX_STEPS = 8` 最大步数保护，防止模型反复调工具停不下来
-- **评测**：15 条固定用例，首次评测 **15 / 15 = 100%**（见 [eval_cases.md](eval_cases.md)）
+  - `MAX_STEPS = 8` 最大步数保护，防止模型反复调工具停不下来；超限时追加一条终止说明，保留本轮对话记录
+- **评测**：17 条固定用例，当前评测 **17 / 17 = 100%**（见 [eval_cases.md](eval_cases.md)）
 
 ## 工作流程
 
@@ -108,8 +115,11 @@ python main.py
 
 ```
 mini-agent/
-├── main.py          # 全部源码：3 个工具、注册表、Agent 循环
-├── eval_cases.md    # 15 条评测用例与评测记录
+├── main.py          # 全部源码：4 个工具、Skill 加载器、注册表、Agent 循环
+├── skills/
+│   └── weekly-report/
+│       └── SKILL.md # 示例技能：把待办完成情况整理成周报
+├── eval_cases.md    # 17 条评测用例与评测记录
 ├── requirements.txt # 依赖：openai、python-dotenv
 ├── .gitignore       # 忽略 .env / .venv / .idea / todo.json
 ├── .env             # 本地密钥（不入库，需自己创建）
@@ -118,7 +128,7 @@ mini-agent/
 
 ## 评测
 
-`eval_cases.md` 里有 15 条固定用例，覆盖天气、计算、计算异常、待办、多工具、闲聊六类；每条写明输入和可判定的通过标准。首次评测结果 15 / 15 = 100%。
+`eval_cases.md` 里有 17 条固定用例，覆盖天气、计算、计算异常、待办、多工具、Skill、闲聊七类；每条写明输入和可判定的通过标准。当前评测结果 17 / 17 = 100%。
 
 ## 已知限制
 
@@ -137,3 +147,4 @@ mini-agent/
 | v0.4 | todo 工具（JSON 文件持久化） |
 | v0.4.1 | 最大步数保护 |
 | v1.0 | 评测用例（15/15）+ README |
+| v1.1 | Skill 机制：SKILL.md 目录注入 + `load_skill` 工具（渐进式披露），新增 2 条评测用例（17/17） |
