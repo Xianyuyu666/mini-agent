@@ -45,14 +45,7 @@ def build_skill_catalog(skills):
         lines.append(f"- {name}: {info['description']}")
     return "\n".join(lines)
 
-# 加载调用技能说明
-def load_skill(name):
-    skill = SKILLS.get(name)
-    if skill is None:
-        return f"没有名为{name} 的技能，可用技能: {'、'.join(SKILLS) or '无'}"
-    return skill["body"]
-
 # 技能字典
 SKILLS = load_skills()
-SYSTEM_PROMPT = "你是一个简洁、友好的中文助手。" + build_skill_catalog(SKILLS)
+
 

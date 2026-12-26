@@ -6,7 +6,6 @@ from dotenv import load_dotenv
 from openai import OpenAI
 
 from config import MAX_STEPS, MODEL
-from tools import HANDLERS, TOOLS
 
 load_dotenv()
 
@@ -15,7 +14,28 @@ client = OpenAI(
     base_url=os.getenv("DEEPSEEK_BASE_URL"),
 )
 
-def run_turn(messages, user_input):
+
+def mcp_tools_to_openai(mcp_tools):
+    """把 MCP tools/list 的结果转成 OpenAI tools 格式"""
+    return [
+        {
+            "type": "function",
+            "function": {
+                "name": t.name,
+                "description": t.description or "",
+                "parameters": t.input_schema,
+            },
+        }
+        for t in mcp_tools
+    ]
+
+
+def extract_text(call_result):
+    """从 CallToolResult 的 content 里取出文本"""
+    return "\n".join(b.text for b in call_result.content if b.type == "text")
+
+
+async def run_turn(messages, user_input, mcp_client, tools):
     turn_start = len(messages)
     messages.append({"role": "user", "content": user_input})
 
@@ -34,7 +54,7 @@ def run_turn(messages, user_input):
             response = client.chat.completions.create(
                 model=MODEL,
                 messages=messages,
-                tools=TOOLS,
+                tools=tools,
             )
 
             msg = response.choices[0].message
@@ -56,22 +76,18 @@ def run_turn(messages, user_input):
                     print(f"[调用工具] {name} 参数解析失败: {e}")
                 else:
                     print(f"[调用工具] {name} {args}")
-                    func = HANDLERS.get(name)
-
-                    if func is None:
-                        result = f"没有名为{name}的工具"
-                    else:
-                        try:
-                            result = func(**args)
-                        except Exception as e:
-                            result = f"工具执行失败: {e}"
+                    try:
+                        call_result = await mcp_client.call_tool(name, args)
+                        result = extract_text(call_result)
+                    except Exception as e:
+                        result = f"工具调用失败: {e}"
 
                 print(f"[工具结果] {result}")
 
                 messages.append({
-                    "role":"tool",
-                    "tool_call_id":tool_call.id,
-                    "content":result,
+                    "role": "tool",
+                    "tool_call_id": tool_call.id,
+                    "content": result,
                 })
     except openai.AuthenticationError:
         print("\nAPI key 无效，请检查 .env 里的 DEEPSEEK_API_KEY。")
